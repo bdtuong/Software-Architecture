@@ -2,7 +2,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'coverage/**', 'node_modules/**', 'src/generated/**'],
+    ignores: ['dist/**', 'fe/dist/**', 'fe/node_modules/**', 'coverage/**', 'node_modules/**', 'src/generated/**'],
   },
   ...tseslint.configs.recommended,
 );

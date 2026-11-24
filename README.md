@@ -15,7 +15,7 @@ The business rules chosen to close M1's open questions are documented in [attend
 
 ## Boundaries and limitations
 
-Gate Service must qualify physical passage; an Allow decision or accepted turnstile command does not prove passage. The actual turnstile evidence format is unknown, so Attendance Service validates and stores a unique evidence reference but cannot verify hardware evidence itself. Gate Service also owns the factory-local SQLite outbox, delivery retry/backoff, and access behavior during WAN outages. Identity and Access Service owns QR and token issuance. Reporting and Audit Service owns searchable logs and reports. Integration Service owns the HR/Payroll API and external reconciliation. Those services are **not** implemented here.
+Gate Service must qualify physical passage; an Allow decision or accepted turnstile command does not prove passage. The actual turnstile evidence format is unknown, so Attendance Service validates and stores a unique evidence reference but cannot verify hardware evidence itself. Gate Service also owns the factory-local SQLite outbox, delivery retry/backoff, and access behavior during WAN outages. Identity and Access Service owns QR and token issuance. Reporting and Audit Service owns searchable logs and reports. Integration Service owns the HR/Payroll API and external reconciliation. The production services described here are **not** implemented; the small Identity and Gate modules below are local demo simulations.
 
 Production deployment additionally needs trusted token issuance and rotation, TLS, a privacy and retention policy, PostgreSQL high availability and backups, operational monitoring, and a performance test against the M1 peak workload. This repository's Docker Compose uses a single local PostgreSQL instance. The multi-stage API image retains runtime dependencies only; Prisma CLI and test tools stay in the build stage. Effective-history calculation currently loads one employee's records, and monthly export loads one factory's records before slicing; this is suitable for the assignment but needs database-side pagination or a read model for long-running production datasets.
 
@@ -41,6 +41,19 @@ The attendance use cases separate event ingestion, correction requests, correcti
 2. Run `npm ci` and copy `.env.example` to `.env`. Replace `JWT_SECRET` with a random secret of at least 32 characters. Local startup loads `.env` when present.
 3. Run `docker compose up -d postgres` and `npm run db:migrate`.
 4. Run `npm run dev`. Swagger UI is at `http://localhost:3000/api-docs`; `GET /health` checks the API process, not database readiness.
+
+## Local QR-to-gate demo
+
+The optional `fe/` app and two small demo modules show a scan flowing through signed, one-minute employee QR, a simulated Gate decision, and the existing Attendance Management transaction. The demo does **not** validate a real turnstile passage, provide the factory SQLite outbox, or replace the separately designed Identity and Gate Services.
+
+1. Apply the latest migration to the local development database: `npm run db:migrate`.
+2. Start the API with `DEMO_ENABLED=true npm run dev`. Demo mode binds the API to `127.0.0.1` and refuses to start in production.
+3. In another terminal, run `cd fe && npm ci && npm run dev` and open `http://127.0.0.1:5173`.
+4. Enter a synthetic employee ID, select the factory, and create a QR. On the kiosk side choose the gate and direction, then use the camera or **Dùng QR vừa tạo**. The manual QR field works when a camera is unavailable.
+
+The demo endpoint stores each scan result with a stable request ID. Repeating the same request returns the original result; presenting an already used QR as a new request is rejected. A fresh QR scanned for the same employee and direction returns `ALREADY_IN` or `ALREADY_OUT` without writing another event. `EXIT` with no prior `ENTRY` returns `NOT_INSIDE`; `ENTRY` after `EXIT` is allowed. Two demo kiosk scans for one employee are serialized in PostgreSQL. On a network error the FE retains the request ID for **Thử gửi lại cùng lượt quét**. These are demo Gate rules; the normal `/api/attendance/events` contract remains unchanged and still records repeated same-direction events for review.
+
+Demo endpoints (`/api/demo/qr`, `/api/demo/scans`, `/api/demo/attendance`) intentionally accept synthetic employees without a login, so they are registered only when explicitly enabled in a nonproduction environment on localhost. Do not expose the demo API on a public network. A real deployment needs the separately designed identity, gate, replay-store, passage-evidence, and offline-delivery components.
 
 For local demonstration, `npm run dev:token -- GATEWAY gateway-bd BINH_DUONG` creates a 15-minute test token. Other examples: `npm run dev:token -- EMPLOYEE E017`, `npm run dev:token -- HR hr-1 BINH_DUONG`, and `npm run dev:token -- SUPERVISOR boss-1 BINH_DUONG E017,E018`. The development token command refuses to run with `NODE_ENV=production`. In deployment, Identity and Access Service must issue HS256 tokens with issuer `tmc-identity-service`, audience `tmc-attendance-service`, subject, role, factory/employee scopes, issue time, and expiration. Keep the signing secret outside source control.
 

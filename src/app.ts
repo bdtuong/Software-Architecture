@@ -15,6 +15,10 @@ import { auditOutboxRoutes } from './modules/attendance/presentation/audit-outbo
 import { PeriodService } from './modules/attendance/application/period-service';
 import { attendanceRoutes } from './modules/attendance/presentation/attendance-routes';
 import { openApiDocument } from './openapi';
+import type { DemoIdentity } from './modules/demo-identity/qr-service';
+import type { DemoGateScan } from './modules/demo-gate/gate-scan';
+import { demoRoutes } from './modules/demo-gate/demo-routes';
+import { DemoError } from './modules/demo-shared/demo-error';
 
 export interface AttendanceDependencies {
   attendance: AttendanceService;
@@ -25,6 +29,7 @@ export interface AttendanceDependencies {
   periods: PeriodService;
   verify: TokenVerifier;
   auditOutbox?: AuditOutboxRepository;
+  demo?: { identity: DemoIdentity; gate: DemoGateScan };
 }
 
 export function createApp(dependencies?: AttendanceDependencies) {
@@ -51,6 +56,15 @@ export function createApp(dependencies?: AttendanceDependencies) {
       '/internal/audit-outbox',
       auditOutboxRoutes(dependencies.auditOutbox, dependencies.verify),
     );
+  if (dependencies?.demo)
+    app.use(
+      '/api/demo',
+      demoRoutes(
+        dependencies.demo.identity,
+        dependencies.demo.gate,
+        dependencies.query,
+      ),
+    );
   app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
   app.use(
     (
@@ -66,6 +80,10 @@ export function createApp(dependencies?: AttendanceDependencies) {
       }
       if (error instanceof EventIdConflictError) {
         response.status(409).json({ error: error.message });
+        return;
+      }
+      if (error instanceof DemoError) {
+        response.status(error.status).json({ error: error.message, code: error.code });
         return;
       }
       if (error instanceof AttendanceRuleError) {

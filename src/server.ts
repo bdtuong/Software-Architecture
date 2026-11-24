@@ -13,6 +13,9 @@ import { PrismaAuditOutboxRepository } from './modules/attendance/infrastructure
 import { PrismaAttendanceRepository } from './modules/attendance/infrastructure/prisma-attendance-repository';
 import { PrismaPeriodRepository } from './modules/attendance/infrastructure/prisma-period-repository';
 import { PrismaCorrectionRepository } from './modules/attendance/infrastructure/prisma-correction-repository';
+import { SignedDemoIdentity } from './modules/demo-identity/qr-service';
+import { DemoGateScan } from './modules/demo-gate/gate-scan';
+import { PrismaDemoGateStore } from './modules/demo-gate/prisma-demo-gate-store';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 const env = loadEnv();
@@ -35,7 +38,17 @@ const server = createApp({
   listCorrections: new ListCorrections(correctionRepository),
   verify: createTokenVerifier(env.JWT_SECRET),
   auditOutbox: new PrismaAuditOutboxRepository(prisma),
-}).listen(env.PORT, () =>
+  demo:
+    env.DEMO_ENABLED === 'true'
+      ? (() => {
+          const identity = new SignedDemoIdentity(env.JWT_SECRET);
+          return {
+            identity,
+            gate: new DemoGateScan(identity, new PrismaDemoGateStore(prisma)),
+          };
+        })()
+      : undefined,
+}).listen(env.PORT, env.DEMO_ENABLED === 'true' ? '127.0.0.1' : '0.0.0.0', () =>
   console.log(`TMC-AACS API listening on port ${env.PORT}`),
 );
 

@@ -21,32 +21,9 @@ export class PrismaAttendanceRepository
 
   async insertOrGet(event: QualifiedAttendanceEvent, actorId: string) {
     try {
-      const record = await this.prisma.$transaction(async (tx) => {
-        const created = await tx.attendanceRecord.create({ data: event });
-        const month = vietnamMonth(event.occurredAt);
-        await tx.attendancePeriod.upsert({
-          where: { factory_month: { factory: event.factory, month } },
-          create: { factory: event.factory, month },
-          update: {},
-        });
-        await tx.attendancePeriod.updateMany({
-          where: { factory: event.factory, month, status: 'FINALIZED' },
-          data: { status: 'REOPEN_REQUIRED' },
-        });
-        await tx.auditOutbox.create({
-          data: {
-            eventType: 'attendance.accepted',
-            aggregateId: created.id,
-            actorId,
-            payload: {
-              eventId: event.eventId,
-              employeeId: event.employeeId,
-              factory: event.factory,
-            },
-          },
-        });
-        return created;
-      });
+      const record = await this.prisma.$transaction((tx) =>
+        insertAttendanceInTransaction(tx, event, actorId),
+      );
       return { record, created: true };
     } catch (error) {
       if (
@@ -76,4 +53,36 @@ export class PrismaAttendanceRepository
   async listAll(employeeId: string): Promise<AttendanceRecord[]> {
     return this.prisma.attendanceRecord.findMany({ where: { employeeId } });
   }
+}
+
+/** Shared central write boundary for the normal gateway and the local demo gate. */
+export async function insertAttendanceInTransaction(
+  tx: Prisma.TransactionClient,
+  event: QualifiedAttendanceEvent,
+  actorId: string,
+) {
+  const created = await tx.attendanceRecord.create({ data: event });
+  const month = vietnamMonth(event.occurredAt);
+  await tx.attendancePeriod.upsert({
+    where: { factory_month: { factory: event.factory, month } },
+    create: { factory: event.factory, month },
+    update: {},
+  });
+  await tx.attendancePeriod.updateMany({
+    where: { factory: event.factory, month, status: 'FINALIZED' },
+    data: { status: 'REOPEN_REQUIRED' },
+  });
+  await tx.auditOutbox.create({
+    data: {
+      eventType: 'attendance.accepted',
+      aggregateId: created.id,
+      actorId,
+      payload: {
+        eventId: event.eventId,
+        employeeId: event.employeeId,
+        factory: event.factory,
+      },
+    },
+  });
+  return created;
 }

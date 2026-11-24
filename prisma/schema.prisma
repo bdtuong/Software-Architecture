@@ -98,3 +98,27 @@ model AttendancePeriod {
   @@unique([factory, month])
   @@map("attendance_periods")
 }
+
+enum DemoScanOutcome {
+  RECORDED
+  ALREADY_IN
+  ALREADY_OUT
+  NOT_INSIDE
+}
+
+model DemoGateScan {
+  id         String            @id @default(uuid()) @db.Uuid
+  requestId  String            @unique @map("request_id") @db.Uuid
+  qrId       String            @unique @map("qr_id") @db.Uuid
+  qrHash     String            @map("qr_hash") @db.VarChar(64)
+  employeeId String            @map("employee_id") @db.VarChar(128)
+  factory    Factory
+  gateId     String            @map("gate_id") @db.VarChar(128)
+  direction  AttendanceDirection
+  outcome    DemoScanOutcome
+  recordId   String?           @map("record_id") @db.Uuid
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([employeeId, factory, createdAt(sort: Desc)])
+  @@map("demo_gate_scans")
+}
