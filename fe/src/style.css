@@ -496,6 +496,16 @@ label select:focus,
   font-size: 12px;
   line-height: 1.55;
 }
+.outcome .replay-note {
+  margin-top: 0;
+}
+.outcome .scan-time {
+  margin: 13px 0;
+  font-variant-numeric: tabular-nums;
+}
+.outcome .scan-time strong {
+  font-size: inherit;
+}
 .outcome-meta {
   display: flex;
   gap: 8px;

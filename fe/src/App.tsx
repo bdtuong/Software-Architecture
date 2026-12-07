@@ -14,6 +14,7 @@ type ScanResult = {
   outcome: ScanOutcome;
   recordId: string | null;
   replayed: boolean;
+  processedAt: string;
 };
 type Attendance = {
   state: {
@@ -47,51 +48,66 @@ async function api<T>(path: string, options?: RequestInit): Promise<T> {
     });
   } catch {
     throw new RetryableRequestError(
-      'Không thể kết nối hệ thống. Kiểm tra kết nối rồi thử lại.',
+      'Unable to connect to the attendance system. Check your connection and try again.',
     );
   }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     if (response.status >= 500)
       throw new RetryableRequestError(
-        'Chưa xác nhận được kết quả. Hãy thử gửi lại lượt quét này.',
+        'The scan result could not be confirmed. Retry this scan to check its status.',
       );
     const scanErrors: Record<string, string> = {
-      QR_INVALID: 'Mã QR không hợp lệ. Hãy tạo mã mới rồi thử lại.',
-      QR_EXPIRED: 'Mã QR đã hết hạn. Hãy tạo mã mới.',
-      QR_FACTORY_MISMATCH: 'Mã QR thuộc nhà máy khác. Hãy chọn đúng nhà máy.',
-      QR_USED: 'Mã QR này đã được quét. Hãy tạo mã mới cho lượt tiếp theo.',
-      REQUEST_REUSED: 'Lượt quét này không khớp với yêu cầu đã gửi trước đó.',
+      QR_INVALID: 'This QR code is invalid. Request a new code and try again.',
+      QR_EXPIRED: 'This QR code has expired. Request a new code.',
+      QR_FACTORY_MISMATCH:
+        'This QR code was issued for a different factory. Select the correct factory.',
+      QR_USED:
+        'This QR code has already been used. Request a new code for the next scan.',
+      REQUEST_REUSED:
+        'This scan conflicts with a request already submitted. Start a new scan.',
     };
     throw new Error(
       scanErrors[body.code] ||
         body.error ||
-        `Không xử lý được yêu cầu (${response.status}).`,
+        `Unable to process the request (${response.status}).`,
     );
   }
   return body as T;
 }
 
+function formatAttendanceTime(value: string, includeSeconds = false) {
+  return `${new Date(value).toLocaleString('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    dateStyle: 'medium',
+    timeStyle: includeSeconds ? 'medium' : 'short',
+    hour12: false,
+  })} ICT`;
+}
+
 const factoryName: Record<Factory, string> = {
-  BINH_DUONG: 'Bình Dương',
+  BINH_DUONG: 'Binh Duong',
   LONG_AN: 'Long An',
 };
 const outcomeCopy: Record<ScanOutcome, { title: string; detail: string }> = {
   RECORDED: {
-    title: 'Đã ghi nhận điểm danh',
-    detail: 'Lượt vào/ra đã được lưu thành công.',
+    title: 'Attendance recorded',
+    detail: 'The attendance event was saved successfully.',
   },
   ALREADY_IN: {
-    title: 'Đã có lượt vào',
-    detail: 'Nhân viên đã được ghi nhận vào trước đó. Không tạo thêm lượt vào.',
+    title: 'Entry already recorded',
+    detail:
+      'This employee is already inside. No additional entry was recorded. Record an exit before another entry.',
   },
   ALREADY_OUT: {
-    title: 'Đã có lượt ra',
-    detail: 'Nhân viên đã được ghi nhận ra trước đó. Không tạo thêm lượt ra.',
+    title: 'Exit already recorded',
+    detail:
+      'This employee is already outside. No additional exit was recorded. Record an entry before another exit.',
   },
   NOT_INSIDE: {
-    title: 'Chưa có lượt vào',
-    detail: 'Cần có lượt vào hợp lệ trước khi ghi nhận lượt ra.',
+    title: 'No preceding entry',
+    detail:
+      'An exit cannot be recorded because there is no preceding entry at this factory.',
   },
 };
 
@@ -133,7 +149,9 @@ export default function App() {
       setActiveEmployee(id);
     } catch (cause) {
       setEmployeeError(
-        cause instanceof Error ? cause.message : 'Không tải được lịch sử.',
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to load attendance history.',
       );
     }
   }, []);
@@ -157,7 +175,7 @@ export default function App() {
 
   async function issueQr() {
     if (!employeeId.trim()) {
-      setEmployeeError('Nhập mã nhân viên trước khi tạo QR.');
+      setEmployeeError('Enter an employee ID before requesting a QR code.');
       return;
     }
     setIssuing(true);
@@ -191,7 +209,7 @@ export default function App() {
       void refreshAttendance(employeeId.trim(), factory);
     } catch (cause) {
       setEmployeeError(
-        cause instanceof Error ? cause.message : 'Không tạo được QR.',
+        cause instanceof Error ? cause.message : 'Unable to issue a QR code.',
       );
     } finally {
       setIssuing(false);
@@ -221,7 +239,7 @@ export default function App() {
         void refreshAttendance(value.employeeId, value.factory);
     } catch (cause) {
       const message =
-        cause instanceof Error ? cause.message : 'Không xử lý được lượt quét.';
+        cause instanceof Error ? cause.message : 'Unable to process the scan.';
       setGateError(message);
       if (!(cause instanceof RetryableRequestError)) setPending(null);
     } finally {
@@ -234,7 +252,7 @@ export default function App() {
     if (scanLockRef.current || sending) return;
     const value = qr.trim();
     if (!value) {
-      setGateError('Chưa có nội dung QR để quét.');
+      setGateError('Enter or scan a QR code before submitting.');
       return;
     }
     scanLockRef.current = true;
@@ -255,7 +273,8 @@ export default function App() {
     setGateError('');
     setScanning(true);
     try {
-      if (!videoRef.current) throw new Error('Không có vùng xem camera.');
+      if (!videoRef.current)
+        throw new Error('The camera preview is unavailable.');
       const { BrowserQRCodeReader } = await import('@zxing/browser');
       const reader = new BrowserQRCodeReader();
       controlsRef.current = await reader.decodeFromVideoDevice(
@@ -267,7 +286,7 @@ export default function App() {
       );
     } catch {
       setCameraError(
-        'Không mở được camera. Hãy cấp quyền camera hoặc dùng ô dán mã QR bên dưới.',
+        'Unable to access the camera. Allow camera access or enter the QR code below.',
       );
       setScanning(false);
     }
@@ -284,20 +303,23 @@ export default function App() {
     if (!issued) return;
     try {
       await navigator.clipboard.writeText(issued.qr);
-      setCopyMessage('Đã sao chép mã QR.');
+      setCopyMessage('QR code copied.');
       setEmployeeError('');
     } catch {
-      setEmployeeError('Không thể sao chép mã QR trên trình duyệt này.');
+      setEmployeeError('Unable to copy the QR code in this browser.');
     }
   }
 
   const current = result ? outcomeCopy[result.outcome] : null;
+  const formattedScanTime = result
+    ? formatAttendanceTime(result.processedAt, true)
+    : null;
   const stateLabel =
     attendance?.state.state === 'IN'
-      ? 'Lượt gần nhất: Vào'
+      ? 'Latest event: Entry'
       : attendance?.state.state === 'OUT'
-        ? 'Lượt gần nhất: Ra'
-        : 'Chưa có dữ liệu';
+        ? 'Latest event: Exit'
+        : 'No attendance records';
 
   return (
     <div className="app-shell">
@@ -305,29 +327,29 @@ export default function App() {
         <div className="brand">
           <span className="brand-mark">T</span>
           <span>
-            TMC <span className="brand-light">Điểm danh</span>
+            TMC <span className="brand-light">Attendance</span>
           </span>
         </div>
-        <div className="top-meta">QUẢN LÝ ĐIỂM DANH</div>
+        <div className="top-meta">ATTENDANCE MANAGEMENT</div>
       </header>
 
       <main>
         <section className="intro">
-          <h1>Điểm danh bằng mã QR</h1>
+          <h1>QR attendance</h1>
           <p>
-            Xuất trình mã tại cổng để ghi nhận lượt vào, ra và theo dõi lịch sử
-            điểm danh.
+            Present your QR code at the gate to record entry or exit and view
+            your attendance history.
           </p>
         </section>
 
-        <nav className="view-switch" aria-label="Khu vực sử dụng">
+        <nav className="view-switch" aria-label="Application area">
           <button
             type="button"
             className={view === 'employee' ? 'active' : ''}
             aria-current={view === 'employee' ? 'page' : undefined}
             onClick={() => changeView('employee')}
           >
-            Nhân viên
+            Employee
           </button>
           <button
             type="button"
@@ -335,7 +357,7 @@ export default function App() {
             aria-current={view === 'gate' ? 'page' : undefined}
             onClick={() => changeView('gate')}
           >
-            Thiết bị cổng
+            Gate scanner
           </button>
         </nav>
 
@@ -346,11 +368,11 @@ export default function App() {
               aria-labelledby="employee-title"
             >
               <div className="panel-head">
-                <h2 id="employee-title">Mã điểm danh</h2>
+                <h2 id="employee-title">Attendance QR code</h2>
               </div>
               <div className="form-row">
                 <label>
-                  Mã nhân viên
+                  Employee ID
                   <input
                     value={employeeId}
                     maxLength={128}
@@ -363,11 +385,11 @@ export default function App() {
                       setActiveEmployee('');
                       setCopyMessage('');
                     }}
-                    placeholder="Nhập mã nhân viên"
+                    placeholder="Enter employee ID"
                   />
                 </label>
                 <label>
-                  Nhà máy
+                  Factory
                   <select
                     value={factory}
                     onChange={(event) => {
@@ -380,7 +402,7 @@ export default function App() {
                       setCopyMessage('');
                     }}
                   >
-                    <option value="BINH_DUONG">Bình Dương</option>
+                    <option value="BINH_DUONG">Binh Duong</option>
                     <option value="LONG_AN">Long An</option>
                   </select>
                 </label>
@@ -391,7 +413,11 @@ export default function App() {
                 disabled={issuing}
                 onClick={() => void issueQr()}
               >
-                {issuing ? 'Đang tạo mã…' : issued ? 'Tạo mã mới' : 'Lấy mã QR'}
+                {issuing
+                  ? 'Issuing code…'
+                  : issued
+                    ? 'Request a new code'
+                    : 'Get QR code'}
               </button>
               {employeeError && (
                 <p className="inline-error" role="alert">
@@ -404,7 +430,7 @@ export default function App() {
                     <img
                       className="qr-image"
                       src={qrImage}
-                      alt={`Mã QR của nhân viên ${employeeId}`}
+                      alt={`QR code for employee ${employeeId}`}
                     />
                     <div className="qr-caption">
                       <strong>{employeeId}</strong>
@@ -420,12 +446,12 @@ export default function App() {
                       <span />
                     </div>
                     <strong>
-                      {qrConsumed ? 'Mã QR đã được sử dụng' : 'Chưa có mã QR'}
+                      {qrConsumed ? 'QR code already used' : 'No QR code yet'}
                     </strong>
                     <span>
                       {qrConsumed
-                        ? 'Tạo mã mới cho lượt điểm danh tiếp theo.'
-                        : 'Nhập mã nhân viên và chọn “Lấy mã QR”.'}
+                        ? 'Request a new code for your next attendance event.'
+                        : 'Enter your employee ID and select “Get QR code”.'}
                     </span>
                   </div>
                 )}
@@ -434,11 +460,11 @@ export default function App() {
                 <div className={`expiry ${seconds === 0 ? 'expired' : ''}`}>
                   <span>
                     {seconds > 0
-                      ? `Còn hiệu lực ${seconds} giây`
-                      : 'Mã đã hết hạn'}
+                      ? `Valid for ${seconds} seconds`
+                      : 'QR code expired'}
                   </span>
                   <button type="button" onClick={() => void copyQr()}>
-                    Sao chép mã
+                    Copy code
                   </button>
                 </div>
               )}
@@ -448,13 +474,13 @@ export default function App() {
                 </p>
               )}
               <p className="panel-footnote">
-                Mã QR chỉ sử dụng một lần và có hiệu lực trong 60 giây.
+                Each QR code can be used once and expires after 60 seconds.
               </p>
             </section>
 
             <section className="result-panel history-panel">
               <div className="result-heading">
-                <h2>Lịch sử điểm danh</h2>
+                <h2>Attendance history</h2>
                 <button
                   type="button"
                   disabled={!activeEmployee}
@@ -462,7 +488,7 @@ export default function App() {
                     void refreshAttendance(activeEmployee, factory)
                   }
                 >
-                  Làm mới
+                  Refresh
                 </button>
               </div>
               <div className="status-line">
@@ -474,8 +500,8 @@ export default function App() {
               </div>
               {attendance?.state.requiresReview && (
                 <p className="review-note">
-                  Có hai lượt cùng chiều liên tiếp; vui lòng liên hệ bộ phận
-                  nhân sự để kiểm tra.
+                  Two consecutive events have the same direction. Please contact
+                  Human Resources to review your attendance.
                 </p>
               )}
               <div className="history-list">
@@ -487,25 +513,18 @@ export default function App() {
                       />
                       <div>
                         <strong>
-                          {item.direction === 'ENTRY' ? 'Vào cổng' : 'Ra cổng'}
+                          {item.direction === 'ENTRY' ? 'Entry' : 'Exit'}
                         </strong>
-                        <small>{item.gateId || 'Bản điều chỉnh'}</small>
+                        <small>{item.gateId || 'Manual correction'}</small>
                       </div>
-                      <time>
-                        {new Date(item.occurredAt).toLocaleString('vi-VN', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                          day: '2-digit',
-                          month: '2-digit',
-                        })}
-                      </time>
+                      <time>{formatAttendanceTime(item.occurredAt)}</time>
                     </div>
                   ))
                 ) : (
                   <p className="muted">
                     {activeEmployee
-                      ? 'Chưa có lượt điểm danh nào.'
-                      : 'Lịch sử sẽ hiển thị sau khi bạn lấy mã QR.'}
+                      ? 'No attendance events have been recorded.'
+                      : 'Your attendance history will appear after you request a QR code.'}
                   </p>
                 )}
               </div>
@@ -518,11 +537,11 @@ export default function App() {
               aria-labelledby="kiosk-title"
             >
               <div className="panel-head">
-                <h2 id="kiosk-title">Quét mã tại cổng</h2>
+                <h2 id="kiosk-title">Scan at the gate</h2>
               </div>
               <div className="form-row kiosk-controls">
                 <label>
-                  Mã cổng
+                  Gate ID
                   <input
                     value={gateId}
                     maxLength={128}
@@ -530,15 +549,15 @@ export default function App() {
                   />
                 </label>
                 <label>
-                  Chiều di chuyển
+                  Direction
                   <select
                     value={direction}
                     onChange={(event) =>
                       setDirection(event.target.value as Direction)
                     }
                   >
-                    <option value="ENTRY">Vào cổng</option>
-                    <option value="EXIT">Ra cổng</option>
+                    <option value="ENTRY">Entry</option>
+                    <option value="EXIT">Exit</option>
                   </select>
                 </label>
               </div>
@@ -549,7 +568,7 @@ export default function App() {
                   ref={videoRef}
                   muted
                   playsInline
-                  aria-label="Camera quét mã QR"
+                  aria-label="QR scanner camera"
                 />
                 {!scanning && (
                   <div className="camera-placeholder">
@@ -559,13 +578,15 @@ export default function App() {
                       <span />
                       <span />
                     </div>
-                    <strong>Camera chưa bật</strong>
-                    <span>Bật camera và đưa mã QR vào khung quét.</span>
+                    <strong>Camera is off</strong>
+                    <span>
+                      Turn on the camera and place the QR code inside the frame.
+                    </span>
                   </div>
                 )}
                 {scanning && (
                   <div className="camera-overlay">
-                    <span className="camera-pulse" /> Đang chờ mã QR
+                    <span className="camera-pulse" /> Waiting for a QR code
                   </div>
                 )}
               </div>
@@ -580,7 +601,7 @@ export default function App() {
                       : void startCamera()
                   }
                 >
-                  {scanning ? 'Dừng quét' : 'Bật camera quét'}
+                  {scanning ? 'Stop scanning' : 'Turn on camera'}
                 </button>
               </div>
               {cameraError && (
@@ -589,20 +610,20 @@ export default function App() {
                 </p>
               )}
               <details className="manual-entry">
-                <summary>Nhập mã QR thủ công</summary>
+                <summary>Enter a QR code manually</summary>
                 <div className="manual-row">
                   <input
-                    aria-label="Nội dung mã QR"
+                    aria-label="QR code content"
                     value={manualQr}
                     onChange={(event) => setManualQr(event.target.value)}
-                    placeholder="Dán nội dung mã QR"
+                    placeholder="Paste QR code content"
                   />
                   <button
                     type="button"
                     disabled={sending}
                     onClick={() => handleQr(manualQr)}
                   >
-                    Xác nhận
+                    Submit scan
                   </button>
                 </div>
               </details>
@@ -610,45 +631,56 @@ export default function App() {
 
             <section className="result-panel" aria-live="polite">
               <div className="result-heading">
-                <h2>Kết quả điểm danh</h2>
+                <h2>Scan result</h2>
                 <span>
                   {sending
-                    ? 'ĐANG XỬ LÝ'
+                    ? 'PROCESSING'
                     : result
-                      ? 'ĐÃ CÓ KẾT QUẢ'
-                      : 'CHƯA QUÉT'}
+                      ? 'PROCESSED'
+                      : 'AWAITING SCAN'}
                 </span>
               </div>
               {sending ? (
-                <p className="muted">Đang xác nhận lượt điểm danh…</p>
+                <p className="muted">Confirming the attendance result…</p>
               ) : result && current ? (
                 <div
                   className={`outcome ${result.outcome === 'RECORDED' ? 'success' : 'notice'}`}
                 >
-                  <strong>
-                    {result.replayed
-                      ? 'Lượt quét đã được xử lý'
-                      : current.title}
-                  </strong>
-                  <p>
-                    {result.replayed
-                      ? 'Không ghi nhận thêm bản ghi mới.'
-                      : current.detail}
+                  <strong>{current.title}</strong>
+                  <p>{current.detail}</p>
+                  {result.replayed && (
+                    <p className="replay-note">
+                      This request was previously processed. The original result
+                      is shown; no additional event was created.
+                    </p>
+                  )}
+                  <p className="scan-time">
+                    <strong>
+                      {result.outcome === 'RECORDED'
+                        ? 'Recorded at'
+                        : 'Processed at'}
+                      :
+                    </strong>{' '}
+                    <time dateTime={result.processedAt}>
+                      {formattedScanTime}
+                    </time>
                   </p>
                   <div className="outcome-meta">
                     <span>{result.employeeId}</span>
                     <span>
-                      {result.direction === 'ENTRY' ? 'Vào cổng' : 'Ra cổng'}
+                      {result.direction === 'ENTRY' ? 'Entry' : 'Exit'}
                     </span>
                     <span>{factoryName[result.factory]}</span>
                   </div>
                 </div>
               ) : (
-                <p className="muted">Quét mã QR để xem kết quả điểm danh.</p>
+                <p className="muted">
+                  Scan a QR code to view the attendance result.
+                </p>
               )}
               {gateError && (
                 <div className="error-box" role="alert">
-                  <strong>Chưa thể hoàn tất</strong>
+                  <strong>Scan could not be completed</strong>
                   <p>{gateError}</p>
                   {pending && (
                     <button
@@ -656,7 +688,7 @@ export default function App() {
                       disabled={sending}
                       onClick={() => void sendScan(pending)}
                     >
-                      Thử gửi lại lượt quét
+                      Retry this scan
                     </button>
                   )}
                 </div>
@@ -665,7 +697,7 @@ export default function App() {
           </div>
         )}
       </main>
-      <footer>TMC · Hệ thống điểm danh</footer>
+      <footer>TMC · Attendance system</footer>
     </div>
   );
 }

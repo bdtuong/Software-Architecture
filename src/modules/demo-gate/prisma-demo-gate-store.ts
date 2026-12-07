@@ -17,6 +17,7 @@ function asResult(row: StoredScan, replayed: boolean): DemoScanResult {
     outcome: row.outcome,
     recordId: row.recordId,
     replayed,
+    processedAt: row.createdAt.toISOString(),
   };
 }
 

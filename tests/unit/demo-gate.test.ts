@@ -4,13 +4,11 @@ import type { DemoGateStore } from '../../src/modules/demo-gate/gate-scan';
 
 describe('demo gate use case', () => {
   it('does not claim acceptance after storage failure and can retry the same request', async () => {
-    const verify = vi
-      .fn()
-      .mockResolvedValue({
-        qrId: 'qr-1',
-        employeeId: 'E1',
-        factory: 'BINH_DUONG',
-      });
+    const verify = vi.fn().mockResolvedValue({
+      qrId: 'qr-1',
+      employeeId: 'E1',
+      factory: 'BINH_DUONG',
+    });
     const record = vi
       .fn()
       .mockRejectedValueOnce(new Error('database offline'))
@@ -22,6 +20,7 @@ describe('demo gate use case', () => {
         outcome: 'RECORDED',
         recordId: 'record-1',
         replayed: false,
+        processedAt: '2026-12-07T10:00:00.000Z',
       });
     const store = {
       findByRequestId: vi.fn().mockResolvedValue(null),
