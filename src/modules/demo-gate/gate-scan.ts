@@ -25,6 +25,7 @@ export interface DemoScanResult {
   outcome: DemoScanOutcome;
   recordId: string | null;
   replayed: boolean;
+  processedAt: string;
 }
 
 export interface DemoGateStore {
@@ -69,7 +70,11 @@ export class DemoGateScan {
     }
     const qr = await this.identity.verify(input.qr);
     if (qr.factory !== input.factory)
-      throw new DemoError('QR_FACTORY_MISMATCH', 'QR is for another factory', 403);
+      throw new DemoError(
+        'QR_FACTORY_MISMATCH',
+        'QR is for another factory',
+        403,
+      );
     return this.store.record({ ...input, ...qr, qrHash });
   }
 }

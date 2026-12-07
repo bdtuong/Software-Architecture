@@ -12,11 +12,11 @@ Vite + React + TypeScript, chosen by the user for the demo frontend.
 
 ## Users
 
-Students demonstrating the TMC Attendance Management assignment. One browser view acts as an employee QR display and another as a factory kiosk.
+The frontend presents separate employee and factory kiosk views for attendance tasks. The current local backend uses synthetic employees for assignment verification.
 
 ## Product Purpose
 
-Demonstrate a complete local QR scan flow into the implemented Attendance Management backend, including retries and repeat scans, while clearly marking simulated gate passage.
+Show a clear employee QR flow and a focused kiosk scan flow, including retries and repeat scans. Keep the implementation boundary documented outside the end-user interface.
 
 ## Operating Context
 
@@ -34,5 +34,5 @@ The existing attendance API, PostgreSQL schema, and automated tests are in this 
 
 - Make scan outcomes unambiguous.
 - Never show success before the backend confirms a commit.
-- Label simulation boundaries clearly.
+- Use operational language in the interface while documenting simulation boundaries in the repository.
 - Keep the kiosk usable with keyboard and without a camera.

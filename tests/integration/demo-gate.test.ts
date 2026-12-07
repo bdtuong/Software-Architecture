@@ -49,8 +49,10 @@ describe.skipIf(!enabled)('demo QR-to-gate with PostgreSQL', () => {
       ).rejects.toMatchObject({ status: 403 });
       const first = await gate.execute(scan);
       expect(first).toMatchObject({ outcome: 'RECORDED', replayed: false });
+      expect(Number.isNaN(Date.parse(first.processedAt))).toBe(false);
       expect(await gate.execute(scan)).toMatchObject({
         recordId: first.recordId,
+        processedAt: first.processedAt,
         replayed: true,
       });
       await expect(
