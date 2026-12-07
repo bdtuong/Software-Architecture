@@ -49,7 +49,7 @@ The optional `fe/` app and two small demo modules show a scan flowing through si
 1. Apply the latest migration to the local development database: `npm run db:migrate`.
 2. Start the API with `DEMO_ENABLED=true npm run dev`. Demo mode binds the API to `127.0.0.1` and refuses to start in production.
 3. In another terminal, run `cd fe && npm ci && npm run dev` and open `http://127.0.0.1:5173`.
-4. Enter a synthetic employee ID, select the factory, and create a QR. On the kiosk side choose the gate and direction, then use the camera or **Dùng QR vừa tạo**. The manual QR field works when a camera is unavailable.
+4. On **Nhân viên**, enter a synthetic employee ID, select the factory, and create a QR. On **Thiết bị cổng**, choose the gate and direction, then scan with the camera. If a camera is unavailable, copy the QR content and use **Nhập mã QR thủ công**.
 
 The demo endpoint stores each scan result with a stable request ID. Repeating the same request returns the original result; presenting an already used QR as a new request is rejected. A fresh QR scanned for the same employee and direction returns `ALREADY_IN` or `ALREADY_OUT` without writing another event. `EXIT` with no prior `ENTRY` returns `NOT_INSIDE`; `ENTRY` after `EXIT` is allowed. Two demo kiosk scans for one employee are serialized in PostgreSQL. On a network error the FE retains the request ID for **Thử gửi lại cùng lượt quét**. These are demo Gate rules; the normal `/api/attendance/events` contract remains unchanged and still records repeated same-direction events for review.
 
